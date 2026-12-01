@@ -83,8 +83,15 @@ def test_mainwindow_multidoc_review_redact_and_zip(tmp_path: Path):
     win._on_manual_box_created(manual)
     assert manual in win._active_entry.detections
 
-    # Redact active document -> enables per-doc download & zip download
+    # Real-time Preview Redacted toggle before redaction
+    win.action_preview_redacted.setChecked(True)
+    assert win.canvas._preview_redacted is True
+    win.action_preview_redacted.setChecked(False)
+
+    # Redact active document -> auto-switches to Preview Redacted & enables download
     win.redact_active_document()
+    assert win.action_preview_redacted.isChecked() is True
+    assert len(win._active_entry.redacted_page_bytes) == 2
     assert win.btn_download_current.isEnabled() is True
     assert win.btn_download_all.isEnabled() is True
     assert win._active_entry.leakage_passed is True

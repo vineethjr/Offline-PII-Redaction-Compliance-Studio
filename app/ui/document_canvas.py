@@ -108,6 +108,7 @@ class DocumentCanvas(QGraphicsView):
         self._detections: List[DetectionItem] = []
         self._selected_id: Optional[str] = None
         self._show_overlays: bool = True
+        self._preview_redacted: bool = False
         self._draw_mode: bool = False
         self._drag_start: Optional[QPointF] = None
         self._temp_rect_item: Optional[QGraphicsRectItem] = None
@@ -115,6 +116,15 @@ class DocumentCanvas(QGraphicsView):
 
     def set_show_overlays(self, visible: bool) -> None:
         self._show_overlays = visible
+        self.display_page(
+            self._current_page,
+            self._detections,
+            selected_id=self._selected_id,
+            fit_view=False,
+        )
+
+    def set_preview_redacted(self, enabled: bool) -> None:
+        self._preview_redacted = enabled
         self.display_page(
             self._current_page,
             self._detections,
@@ -137,6 +147,7 @@ class DocumentCanvas(QGraphicsView):
         detections: List[DetectionItem],
         selected_id: Optional[str] = None,
         fit_view: bool = False,
+        override_image_bytes: Optional[bytes] = None,
     ) -> None:
         self._current_page = page
         self._detections = detections
@@ -144,11 +155,13 @@ class DocumentCanvas(QGraphicsView):
         self._scene.clear()
         self._overlay_items.clear()
 
-        if page is None or (not page.image_bytes and not page.image_path):
+        if page is None or (not override_image_bytes and not page.image_bytes and not page.image_path):
             return
 
         pixmap = QPixmap()
-        if page.image_bytes:
+        if override_image_bytes:
+            pixmap.loadFromData(override_image_bytes)
+        elif page.image_bytes:
             pixmap.loadFromData(page.image_bytes)
         elif page.image_path:
             pixmap.load(page.image_path)
@@ -157,6 +170,18 @@ class DocumentCanvas(QGraphicsView):
 
         self._scene.addPixmap(pixmap)
         self._scene.setSceneRect(0, 0, pixmap.width(), pixmap.height())
+
+        if self._preview_redacted and not override_image_bytes:
+            # Real-time redaction preview: draw solid black masks over non-rejected boxes
+            for det in detections:
+                if det.page_index != page.page_index or det.status == ReviewStatus.REJECTED:
+                    continue
+                x0, y0, x1, y1 = det.bbox.to_pixels(pixmap.width(), pixmap.height())
+                mask_rect = QGraphicsRectItem(QRectF(x0, y0, max(2, x1 - x0), max(2, y1 - y0)))
+                mask_rect.setPen(Qt.NoPen)
+                mask_rect.setBrush(QBrush(QColor("#000000")))
+                mask_rect.setZValue(5)
+                self._scene.addItem(mask_rect)
 
         if self._show_overlays:
             for det in detections:

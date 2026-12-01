@@ -147,6 +147,7 @@ class DocumentEntry:
     is_flagged: bool = False
     triage_reason: str = ""
     redacted_pdf_path: Optional[Path] = None
+    redacted_page_bytes: Dict[int, bytes] = field(default_factory=dict)
     leakage_passed: Optional[bool] = None
 
 
@@ -207,6 +208,11 @@ class MainWindow(QMainWindow):
         self.action_show_boxes.setCheckable(True)
         self.action_show_boxes.setChecked(True)
         toolbar.addAction(self.action_show_boxes)
+
+        self.action_preview_redacted = QAction("Preview Redacted", self)
+        self.action_preview_redacted.setCheckable(True)
+        self.action_preview_redacted.setChecked(False)
+        toolbar.addAction(self.action_preview_redacted)
 
         self.action_draw_box = QAction("Draw Manual Box", self)
         self.action_draw_box.setCheckable(True)
@@ -282,6 +288,7 @@ class MainWindow(QMainWindow):
 
         self.action_fit.triggered.connect(self.canvas.fit_to_window)
         self.action_show_boxes.toggled.connect(self.canvas.set_show_overlays)
+        self.action_preview_redacted.toggled.connect(self._on_preview_redacted_toggled)
         self.action_draw_box.toggled.connect(self.canvas.set_draw_mode)
 
         self.canvas.detection_selected.connect(self._on_canvas_detection_selected)
@@ -456,21 +463,31 @@ class MainWindow(QMainWindow):
         return None
 
     # --- Rendering & navigation ---
+    def _on_preview_redacted_toggled(self, enabled: bool) -> None:
+        self.canvas.set_preview_redacted(enabled)
+        self._render_current_page(fit_view=False)
+
     def _render_current_page(self, fit_view: bool = False) -> None:
         entry = self._active_entry
         if entry is None or not entry.session.pages:
             self.canvas.display_page(None, [])
             return
         page = entry.session.pages[self._current_page_idx]
+        override_bytes = None
+        if self.action_preview_redacted.isChecked():
+            override_bytes = entry.redacted_page_bytes.get(page.page_index)
+
         self.canvas.display_page(
             page,
             entry.detections,
             selected_id=self._selected_detection_id,
             fit_view=fit_view,
+            override_image_bytes=override_bytes,
         )
         triage = compute_page_triage(page, entry.detections)
+        mode_tag = " [REDACTED VIEW]" if self.action_preview_redacted.isChecked() else ""
         self.statusBar().showMessage(
-            f"{entry.session.source_path.name} — Page {page.page_index + 1} "
+            f"{entry.session.source_path.name}{mode_tag} — Page {page.page_index + 1} "
             f"Triage: {triage.risk_level} ({triage.reason})"
         )
 
@@ -564,6 +581,16 @@ class MainWindow(QMainWindow):
         entry.redacted_pdf_path = staged_path
         entry.leakage_passed = report.passed
 
+        import fitz
+        from app.config import RENDER_DPI
+
+        entry.redacted_page_bytes.clear()
+        with fitz.open(str(staged_path)) as red_doc:
+            for p_idx in range(len(red_doc)):
+                entry.redacted_page_bytes[p_idx] = red_doc[p_idx].get_pixmap(
+                    dpi=RENDER_DPI, alpha=False
+                ).tobytes("png")
+
         cat_counts: Dict[str, int] = {}
         for d in entry.detections:
             cat_counts[d.category.value] = cat_counts.get(d.category.value, 0) + 1
@@ -590,6 +617,7 @@ class MainWindow(QMainWindow):
         passed = self._redact_entry(entry)
         self.review_panel.set_detections(entry.detections)
         self._refresh_doc_list()
+        self.action_preview_redacted.setChecked(True)
         self._render_current_page(fit_view=False)
         self._update_nav_state()
         status_txt = "VERIFIED (Zero Leakage)" if passed else "WARNING"
@@ -607,6 +635,7 @@ class MainWindow(QMainWindow):
         if self._active_entry is not None:
             self.review_panel.set_detections(self._active_entry.detections)
         self._refresh_doc_list()
+        self.action_preview_redacted.setChecked(True)
         self._render_current_page(fit_view=False)
         self._update_nav_state()
         QMessageBox.information(
