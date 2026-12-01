@@ -108,6 +108,16 @@ def normalize_ocr_pan(token: str) -> str:
     return prefix + middle + suffix
 
 
+def normalize_ocr_aadhaar(token: str) -> str:
+    """Attempt conservative OCR-confusion repair on a 12-char Aadhaar candidate."""
+    cleaned = re.sub(r"[\s\-]", "", token.upper())
+    if len(cleaned) != 12:
+        return cleaned
+    ext_map = dict(_LETTER_TO_DIGIT)
+    ext_map[ord("G")] = "6"
+    return cleaned.translate(ext_map)
+
+
 def is_valid_email_syntax(email: str) -> bool:
     """Practical email syntax check rejecting malformed dots/domains."""
     if not email or "@" not in email:
@@ -169,6 +179,28 @@ def has_context_keyword(
     for kw in keywords:
         if re.search(rf"(?<![a-z0-9]){re.escape(kw.lower())}(?![a-z0-9])", window):
             return kw
+    return None
+
+
+def has_spatial_column_header(
+    words: list,
+    bbox,
+    keywords: Iterable[str],
+    max_vertical_gap: float = 0.25,
+    x_tolerance: float = 0.05,
+) -> Optional[str]:
+    """Check if a column header above `bbox` in a 2D table matches any keyword."""
+    if not words or bbox is None:
+        return None
+    kw_set = {k.lower() for k in keywords}
+    for w in words:
+        if w.bbox.y1 > bbox.y0 or (bbox.y0 - w.bbox.y1) > max_vertical_gap:
+            continue
+        if w.bbox.x1 < (bbox.x0 - x_tolerance) or w.bbox.x0 > (bbox.x1 + x_tolerance):
+            continue
+        cleaned = re.sub(r"[:\.\-\s]+$", "", w.text.strip()).lower()
+        if cleaned in kw_set:
+            return cleaned
     return None
 
 

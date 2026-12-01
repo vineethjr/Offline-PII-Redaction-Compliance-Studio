@@ -142,17 +142,25 @@ def ingest_document(
                 for page_idx in range(len(doc)):
                     page = doc[page_idx]
                     pix = page.get_pixmap(dpi=dpi, alpha=False)
-                    img_path = Path(temp_dir.name) / f"page_{page_idx}.png"
-                    pix.save(str(img_path))
+                    img_bytes = pix.tobytes("png")
 
                     full_text, words = _extract_digital_words(page)
                     non_ws_len = len("".join(full_text.split()))
                     is_scanned = non_ws_len < DIGITAL_TEXT_MIN_CHARS
+                    low_conf_count = 0
 
                     if is_scanned:
-                        full_text, words = get_ocr().extract_words(
-                            img_path, pix.width, pix.height
+                        ocr = get_ocr()
+                        full_text, words = ocr.extract_words(
+                            img_bytes, pix.width, pix.height
                         )
+                        low_conf_count = getattr(ocr, "last_low_conf_count", 0)
+
+                    mean_conf = (
+                        sum(w.confidence for w in words) / len(words)
+                        if words
+                        else (0.0 if is_scanned else 1.0)
+                    )
 
                     session.pages.append(
                         PageData(
@@ -164,16 +172,20 @@ def ingest_document(
                             is_scanned=is_scanned,
                             full_text=full_text,
                             words=words,
-                            image_path=str(img_path),
+                            image_path=None,
+                            image_bytes=img_bytes,
+                            mean_ocr_confidence=mean_conf,
+                            low_conf_word_count=low_conf_count,
                         )
                     )
         else:
-            img_path = Path(temp_dir.name) / f"page_0{ext}"
-            shutil.copy2(path, img_path)
-            with Image.open(img_path) as im:
+            img_bytes = path.read_bytes()
+            with Image.open(path) as im:
                 img_w, img_h = im.size
 
-            full_text, words = get_ocr().extract_words(img_path, img_w, img_h)
+            ocr = get_ocr()
+            full_text, words = ocr.extract_words(img_bytes, img_w, img_h)
+            mean_conf = sum(w.confidence for w in words) / len(words) if words else 0.0
             session.pages.append(
                 PageData(
                     page_index=0,
@@ -184,7 +196,10 @@ def ingest_document(
                     is_scanned=True,
                     full_text=full_text,
                     words=words,
-                    image_path=str(img_path),
+                    image_path=None,
+                    image_bytes=img_bytes,
+                    mean_ocr_confidence=mean_conf,
+                    low_conf_word_count=getattr(ocr, "last_low_conf_count", 0),
                 )
             )
     except Exception:

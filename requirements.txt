@@ -16,8 +16,8 @@ numpy>=1.24.0,<2.0.0
 # Offline NLP / NER (3.7.x has prebuilt cp39 wheels for Python 3.9)
 spacy>=3.7.0,<3.8.0
 
-# Summary Report Generation
-reportlab>=4.0.0
+# Summary Report Generation (4.x supports Python 3.9)
+reportlab>=4.0.0,<5.0.0
 
 # Testing
 pytest>=8.0.0

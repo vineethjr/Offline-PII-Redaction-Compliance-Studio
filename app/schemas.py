@@ -30,6 +30,7 @@ class PIICategory(str, Enum):
     MEDICAL_ID = "MEDICAL_ID"
     ORGANIZATION = "ORGANIZATION"
     FACE = "FACE"
+    QR_CODE = "QR_CODE"
     MANUAL_CUSTOM = "MANUAL_CUSTOM"
 
 
@@ -40,6 +41,7 @@ class DetectionMethod(str, Enum):
     NLP_NER = "NLP_NER"
     HYBRID_CONTEXT = "HYBRID_CONTEXT"
     CV_FACE = "CV_FACE"
+    CV_QR = "CV_QR"
     MANUAL = "MANUAL"
 
 
@@ -56,6 +58,8 @@ def mask_pii_preview(raw_text: str, category: PIICategory) -> str:
     """Return a privacy-safe masked preview string for UI display/export summaries."""
     if category == PIICategory.FACE:
         return "[HUMAN FACE]"
+    if category == PIICategory.QR_CODE:
+        return "[QR CODE]"
     if category == PIICategory.MANUAL_CUSTOM:
         return "[MANUAL REGION]"
     cleaned = raw_text.strip()
@@ -183,6 +187,9 @@ class PageData:
     full_text: str = ""
     words: List[WordBox] = field(default_factory=list)
     image_path: Optional[str] = None
+    image_bytes: Optional[bytes] = field(default=None, repr=False)
+    mean_ocr_confidence: float = 1.0
+    low_conf_word_count: int = 0
 
 
 @dataclass

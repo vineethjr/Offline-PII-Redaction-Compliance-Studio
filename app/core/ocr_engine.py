@@ -13,11 +13,13 @@ from app.schemas import NormalizedBBox, WordBox
 class BaseOCREngine(ABC):
     """Abstract OCR engine interface for pluggable offline backends."""
 
+    last_low_conf_count: int = 0
+
     @abstractmethod
     def extract_words(
-        self, image_path: Path, img_width: int, img_height: int
+        self, image_source: Path | bytes, img_width: int, img_height: int
     ) -> Tuple[str, List[WordBox]]:
-        """Run OCR on an image and return (full_text, word_boxes_with_offsets)."""
+        """Run OCR on an image (Path or PNG/JPEG bytes) and return (full_text, word_boxes_with_offsets)."""
 
 
 def _char_weight(ch: str) -> float:
@@ -41,11 +43,14 @@ class RapidOCREngine(BaseOCREngine):
 
         self.confidence_threshold = confidence_threshold
         self._ocr = RapidOCR()
+        self.last_low_conf_count = 0
 
     def extract_words(
-        self, image_path: Path, img_width: int, img_height: int
+        self, image_source: Path | bytes, img_width: int, img_height: int
     ) -> Tuple[str, List[WordBox]]:
-        result, _ = self._ocr(str(image_path))
+        src = str(image_source) if isinstance(image_source, Path) else image_source
+        result, _ = self._ocr(src)
+        self.last_low_conf_count = 0
         if not result:
             return "", []
 
@@ -53,7 +58,10 @@ class RapidOCREngine(BaseOCREngine):
         parsed_lines = []
         for item in result:
             box_points, text, score = item[0], str(item[1]).strip(), float(item[2])
-            if not text or score < self.confidence_threshold:
+            if not text:
+                continue
+            if score < self.confidence_threshold:
+                self.last_low_conf_count += len(text.split())
                 continue
             xs = [pt[0] for pt in box_points]
             ys = [pt[1] for pt in box_points]

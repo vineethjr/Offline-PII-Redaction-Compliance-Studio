@@ -9,10 +9,12 @@ from app.core.span_mapper import map_span_to_bbox
 from app.core.validators import (
     RuleDetectorConfig,
     has_context_keyword,
+    has_spatial_column_header,
     is_valid_aadhaar_like,
     is_valid_calendar_date,
     is_valid_email_syntax,
     is_valid_pan_like,
+    normalize_ocr_aadhaar,
     normalize_ocr_pan,
 )
 from app.schemas import (
@@ -25,6 +27,9 @@ from app.schemas import (
 
 # Precompiled deterministic patterns
 _AADHAAR_RE = re.compile(r"(?<!\d)([2-9]\d{3}[\s\-]?\d{4}[\s\-]?\d{4})(?!\d)")
+_AADHAAR_OCR_RE = re.compile(
+    r"(?<![A-Za-z0-9])([A-Za-z0-9]{4}[\s\-]?[A-Za-z0-9]{4}[\s\-]?[A-Za-z0-9]{4})(?![A-Za-z0-9])"
+)
 _PAN_STRICT_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{5}\d{4}[A-Za-z])(?![A-Za-z0-9])")
 _PAN_OCR_RE = re.compile(
     r"(?<![A-Za-z0-9])([A-Za-z0-9]{5}[\s\-]?[A-Za-z0-9]{4}[\s\-]?[A-Za-z0-9])(?![A-Za-z0-9])"
@@ -124,6 +129,24 @@ class RuleBasedPIIDetector:
             )
             add_detection(start, end, PIICategory.AADHAAR_LIKE, conf, method, rationale)
 
+        for m in _AADHAAR_OCR_RE.finditer(text):
+            start, end = m.span(1)
+            if _overlaps_any(start, end, claimed_spans):
+                continue
+            ctx = has_context_keyword(text, start, end, self.config.aadhaar_keywords)
+            if not ctx:
+                continue
+            repaired = normalize_ocr_aadhaar(m.group(1))
+            if is_valid_aadhaar_like(repaired):
+                add_detection(
+                    start,
+                    end,
+                    PIICategory.AADHAAR_LIKE,
+                    0.85,
+                    DetectionMethod.HYBRID_CONTEXT,
+                    f"OCR-normalized Aadhaar-like pattern + Verhoeff checksum + context '{ctx}' (format check only)",
+                )
+
         # 2. PAN-like 10-character identifiers (strict + contextual OCR-repair)
         for m in _PAN_STRICT_RE.finditer(text):
             start, end = m.span(1)
@@ -171,6 +194,9 @@ class RuleBasedPIIDetector:
             if _overlaps_any(start, end, claimed_spans):
                 continue
             ctx = has_context_keyword(text, start, end, self.config.bank_keywords)
+            if not ctx:
+                cand_bbox = map_span_to_bbox(page, start, end)
+                ctx = has_spatial_column_header(page.words, cand_bbox, self.config.bank_keywords)
             if ctx:
                 add_detection(
                     start,
@@ -236,7 +262,7 @@ class RuleBasedPIIDetector:
                     "Valid email syntax",
                 )
 
-        # 7. Contextual Dates of Birth (DO NOT flag unrelated dates)
+        # 7. Contextual Dates of Birth (clause context OR 2D table column header)
         for m in _DATE_RE.finditer(text):
             start, end = m.span(1)
             if _overlaps_any(start, end, claimed_spans):
@@ -244,6 +270,9 @@ class RuleBasedPIIDetector:
             if not is_valid_calendar_date(m.group(1)):
                 continue
             ctx = has_context_keyword(text, start, end, self.config.dob_keywords)
+            if not ctx:
+                cand_bbox = map_span_to_bbox(page, start, end)
+                ctx = has_spatial_column_header(page.words, cand_bbox, self.config.dob_keywords)
             if ctx:
                 add_detection(
                     start,
