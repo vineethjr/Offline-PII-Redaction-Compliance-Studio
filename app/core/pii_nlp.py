@@ -39,13 +39,14 @@ _NON_PII_WORDS = frozenset(
         "center", "required", "opted", "number", "belongs", "family", "year",
         "financial", "annual", "photograph", "affixed", "below", "means",
         "includes", "excluded", "eligible", "recognised", "recognized",
+        "applicant", "director", "exams", "intimation", "allotted",
     }
 )
 
 _NAME_CUE_RE = re.compile(
     r"(?:^|\n|\|)[ \t]*"
-    r"(?:Candidate(?:'s)?[ \t]+Name|Father(?:'s)?[ \t]+Name|Mother(?:'s)?[ \t]+Name|"
-    r"Applicant(?:'s)?[ \t]+Name|Patient[ \t]+Name|Customer[ \t]+Name|Full[ \t]+Name|"
+    r"(?:Candidate(?:[^A-Za-z0-9\s]s)?[ \t]+Name|Father(?:[^A-Za-z0-9\s]s)?[ \t]+Name|Mother(?:[^A-Za-z0-9\s]s)?[ \t]+Name|"
+    r"Applicant(?:[^A-Za-z0-9\s]s)?[ \t]+Name|Patient[ \t]+Name|Customer[ \t]+Name|Full[ \t]+Name|"
     r"Name|S/O|D/O|W/O|C/O)"
     r"(?:[ \t]*[:\-][ \t]*|\t+)"
     r"([A-Z][A-Za-z.\']*(?:[ \t]+[A-Z][A-Za-z.\']*){0,3})",
@@ -232,6 +233,35 @@ class NLPPiiDetector:
                 DetectionMethod.HYBRID_CONTEXT,
                 "Honorific cue + capitalized Indian prose name",
             )
+
+        # 3c. 2D Spatial Row Name Fallback (handles table cells with slight y-offset in PDFs)
+        _ROW_NAME_LABELS = (
+            "candidate's name", "candidate’s name", "father's name", "father’s name",
+            "mother's name", "mother’s name", "applicant's name", "applicant’s name",
+            "applicant name", "patient name", "customer name", "full name",
+        )
+        for i, w in enumerate(page.words[:-1]):
+            norm_first = re.sub(r"[^a-z]s$", "'s", w.text.lower())
+            pair = f"{norm_first} {page.words[i + 1].text.lower()}".rstrip(":-")
+            if pair in _ROW_NAME_LABELS:
+                lbl_yc = (w.bbox.y0 + w.bbox.y1) / 2.0
+                lbl_x1 = page.words[i + 1].bbox.x1
+                right_words = [
+                    rw for rw in page.words
+                    if abs(((rw.bbox.y0 + rw.bbox.y1) / 2.0) - lbl_yc) <= 0.018
+                    and rw.bbox.x0 > lbl_x1 + 0.01
+                    and rw.bbox.x0 < lbl_x1 + 0.45
+                ]
+                if right_words:
+                    right_words.sort(key=lambda rw: rw.char_start)
+                    add_detection(
+                        right_words[0].char_start,
+                        right_words[-1].char_end,
+                        PIICategory.PERSON_NAME,
+                        0.89,
+                        DetectionMethod.HYBRID_CONTEXT,
+                        f"2D table row name label '{pair}'",
+                    )
 
         # 3c. Explicit Organization field cues
         for m in _ORG_CUE_RE.finditer(text):

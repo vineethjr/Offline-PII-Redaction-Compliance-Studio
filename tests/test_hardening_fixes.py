@@ -213,15 +213,15 @@ def test_two_column_admit_card_table_no_boilerplate_false_positives(tmp_path: Pa
     pdf_path = tmp_path / "admit_card_like.pdf"
     doc = fitz.open()
     page = doc.new_page(width=595, height=500)
-    page.insert_text((140, 50), "Government of India\nMinistry of Education\nNational Testing Agency", fontsize=12)
+    page.insert_text((140, 50), "Government of India\nCity to the Applicant", fontsize=12)
 
     rows = [
         ("Application Number", "260520090608"),
-        ("Candidate's Name", "VINEETH J"),
-        ("Father's Name", "JAYAKUMAR R"),
-        ("Date of Birth", "29-05-2003"),
+        ("Candidate\u2019s Name", "VINEETH J"),
+        ("Father\u2019s Name", "JAYAKUMAR R"),
+        ("Date of Birth", "17-07-2003"),
         ("Category", "General"),
-        ("Date of Examination", "12-12-2026"),
+        ("Date of Examination", "14.12.2026"),
         ("City of Examination", "Ernakulam"),
     ]
     y = 120
@@ -231,6 +231,7 @@ def test_two_column_admit_card_table_no_boilerplate_false_positives(tmp_path: Pa
         y += 26
 
     page.insert_text((60, 340), "Note: Candidates can email us at helpdesk@example.in for assistance.", fontsize=10)
+    page.insert_text((60, 380), "IP Address : 104.28.210.121  Date and Time : 12/1/2026", fontsize=10)
     doc.save(str(pdf_path))
     doc.close()
 
@@ -240,18 +241,19 @@ def test_two_column_admit_card_table_no_boilerplate_false_positives(tmp_path: Pa
 
         assert "VINEETH J" in detected_texts
         assert "JAYAKUMAR R" in detected_texts
-        assert "29-05-2003" in detected_texts
+        assert "17-07-2003" in detected_texts
+        assert "260520090608" in detected_texts
+        assert "104.28.210.121" in detected_texts
         assert "helpdesk@example.in" in detected_texts
 
         # Must NOT flag boilerplate headers, labels, or exam date
         for forbidden in (
             "Government of India",
-            "Ministry of Education",
-            "National Testing Agency",
+            "Applicant",
             "General",
             "Date of Birth",
-            "12-12-2026",
-            "Candidate's Name",
+            "14.12.2026",
+            "Candidate\u2019s Name",
         ):
             assert forbidden not in detected_texts
 

@@ -204,6 +204,36 @@ def has_spatial_column_header(
     return None
 
 
+def has_spatial_row_label(
+    words: list,
+    bbox,
+    keywords: Iterable[str],
+    y_tolerance: float = 0.025,
+    max_x_gap: float = 0.50,
+) -> Optional[str]:
+    """Check if words to the left of `bbox` on the same horizontal row match any keyword."""
+    if not words or bbox is None:
+        return None
+    det_yc = (bbox.y0 + bbox.y1) / 2.0
+    left_words = []
+    for w in words:
+        w_yc = (w.bbox.y0 + w.bbox.y1) / 2.0
+        if abs(w_yc - det_yc) <= y_tolerance and w.bbox.x1 <= (bbox.x0 + 0.02):
+            if (bbox.x0 - w.bbox.x1) <= max_x_gap:
+                left_words.append((w.bbox.x0, w.text))
+    if not left_words:
+        return None
+    left_words.sort(key=lambda t: t[0])
+    row_text = " ".join(t[1] for t in left_words).lower()
+    for sep in ("|", ";"):
+        if sep in row_text:
+            row_text = row_text.rsplit(sep, 1)[-1]
+    for kw in keywords:
+        if re.search(rf"(?<![a-z0-9]){re.escape(kw.lower())}(?![a-z0-9])", row_text):
+            return kw
+    return None
+
+
 @dataclass
 class RuleDetectorConfig:
     """Configurable rules and patterns for organization-specific identifiers."""
@@ -258,5 +288,20 @@ class RuleDetectorConfig:
     medical_id_patterns: Tuple[str, ...] = (
         r"\b(?:MRN|UHID|OP|IP|PID|MED)[\-/]?\d{4,12}(?:[\-/]\d{1,6})?\b",
         r"\b\d{6,12}\b",
+    )
+    application_id_keywords: Tuple[str, ...] = (
+        "application number",
+        "application no",
+        "application id",
+        "roll number",
+        "roll no",
+        "registration no",
+        "registration number",
+    )
+    ip_keywords: Tuple[str, ...] = (
+        "ip address",
+        "ip addr",
+        "client ip",
+        "ip",
     )
     custom_patterns: List[Tuple[str, str]] = field(default_factory=list)

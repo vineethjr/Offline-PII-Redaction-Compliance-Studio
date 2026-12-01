@@ -42,6 +42,8 @@ CATEGORY_COLORS: Dict[PIICategory, str] = {
     PIICategory.DATE_OF_BIRTH: "#CA8A04",   # Yellow-Gold
     PIICategory.BANK_ACCOUNT: "#9333EA",    # Purple
     PIICategory.MEDICAL_ID: "#0D9488",      # Teal
+    PIICategory.APPLICATION_ID: "#7C3AED",  # Violet
+    PIICategory.IP_ADDRESS: "#0284C7",      # Sky Blue
     PIICategory.ORGANIZATION: "#4F46E5",    # Indigo
     PIICategory.FACE: "#DB2777",            # Magenta
     PIICategory.QR_CODE: "#BE123C",         # Rose-Red

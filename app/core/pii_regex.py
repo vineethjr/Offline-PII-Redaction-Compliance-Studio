@@ -10,6 +10,7 @@ from app.core.validators import (
     RuleDetectorConfig,
     has_context_keyword,
     has_spatial_column_header,
+    has_spatial_row_label,
     is_valid_aadhaar_like,
     is_valid_calendar_date,
     is_valid_email_syntax,
@@ -39,6 +40,10 @@ _PHONE_RE = re.compile(
 )
 _EMAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+\-])([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})(?![A-Za-z0-9._%+\-])"
+)
+_APP_ID_RE = re.compile(r"(?<![A-Za-z0-9])(\d{8,18}|[A-Z]{2,5}[\-/]?\d{6,14})(?![A-Za-z0-9])")
+_IP_RE = re.compile(
+    r"(?<![\d.])((?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))(?![\d.])"
 )
 _DATE_RE = re.compile(
     r"\b("
@@ -262,7 +267,7 @@ class RuleBasedPIIDetector:
                     "Valid email syntax",
                 )
 
-        # 7. Contextual Dates of Birth (clause context OR 2D table column header)
+        # 7. Contextual Dates of Birth (clause context OR 2D row label OR 2D column header)
         for m in _DATE_RE.finditer(text):
             start, end = m.span(1)
             if _overlaps_any(start, end, claimed_spans):
@@ -272,7 +277,7 @@ class RuleBasedPIIDetector:
             ctx = has_context_keyword(text, start, end, self.config.dob_keywords)
             if not ctx:
                 cand_bbox = map_span_to_bbox(page, start, end)
-                ctx = has_spatial_column_header(page.words, cand_bbox, self.config.dob_keywords)
+                ctx = has_spatial_row_label(page.words, cand_bbox, self.config.dob_keywords) or has_spatial_column_header(page.words, cand_bbox, self.config.dob_keywords)
             if ctx:
                 add_detection(
                     start,
@@ -281,6 +286,41 @@ class RuleBasedPIIDetector:
                     0.91,
                     DetectionMethod.HYBRID_CONTEXT,
                     f"Valid calendar date + DOB context '{ctx}'",
+                )
+
+        # 8. Contextual Application / Roll / Registration Numbers
+        for m in _APP_ID_RE.finditer(text):
+            start, end = m.span(1)
+            if _overlaps_any(start, end, claimed_spans):
+                continue
+            ctx = has_context_keyword(text, start, end, self.config.application_id_keywords)
+            if not ctx:
+                cand_bbox = map_span_to_bbox(page, start, end)
+                ctx = has_spatial_row_label(page.words, cand_bbox, self.config.application_id_keywords)
+            if ctx:
+                add_detection(
+                    start,
+                    end,
+                    PIICategory.APPLICATION_ID,
+                    0.88,
+                    DetectionMethod.HYBRID_CONTEXT,
+                    f"Application/Roll ID + context '{ctx}'",
+                )
+
+        # 9. Contextual IP Addresses
+        for m in _IP_RE.finditer(text):
+            start, end = m.span(1)
+            if _overlaps_any(start, end, claimed_spans):
+                continue
+            ctx = has_context_keyword(text, start, end, self.config.ip_keywords)
+            if ctx:
+                add_detection(
+                    start,
+                    end,
+                    PIICategory.IP_ADDRESS,
+                    0.90,
+                    DetectionMethod.HYBRID_CONTEXT,
+                    f"IPv4 address + context '{ctx}'",
                 )
 
         detections.sort(key=lambda d: (d.char_start if d.char_start is not None else 0))
