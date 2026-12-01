@@ -206,3 +206,52 @@ def test_funsd_public_adapter_on_mock_sample(tmp_path: Path):
     res = evaluate_funsd_sample(img_path, ann_path, RapidOCREngine())
     assert 0.0 <= res["cer"] <= 0.2
     assert 0.0 <= res["wer"] <= 0.5
+
+
+def test_two_column_admit_card_table_no_boilerplate_false_positives(tmp_path: Path):
+    """Verify 2-column government form tables redact ONLY sensitive values, not headers/labels."""
+    pdf_path = tmp_path / "admit_card_like.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=500)
+    page.insert_text((140, 50), "Government of India\nMinistry of Education\nNational Testing Agency", fontsize=12)
+
+    rows = [
+        ("Application Number", "260520090608"),
+        ("Candidate's Name", "VINEETH J"),
+        ("Father's Name", "JAYAKUMAR R"),
+        ("Date of Birth", "29-05-2003"),
+        ("Category", "General"),
+        ("Date of Examination", "12-12-2026"),
+        ("City of Examination", "Ernakulam"),
+    ]
+    y = 120
+    for lbl, val in rows:
+        page.insert_text((60, y), lbl, fontsize=11)
+        page.insert_text((240, y), val, fontsize=11)
+        y += 26
+
+    page.insert_text((60, 340), "Note: Candidates can email us at helpdesk@example.in for assistance.", fontsize=10)
+    doc.save(str(pdf_path))
+    doc.close()
+
+    with ingest_document(pdf_path) as session:
+        dets, _ = MultiModalPIIPipeline().run(session.pages)
+        detected_texts = {d.raw_text for d in dets}
+
+        assert "VINEETH J" in detected_texts
+        assert "JAYAKUMAR R" in detected_texts
+        assert "29-05-2003" in detected_texts
+        assert "helpdesk@example.in" in detected_texts
+
+        # Must NOT flag boilerplate headers, labels, or exam date
+        for forbidden in (
+            "Government of India",
+            "Ministry of Education",
+            "National Testing Agency",
+            "General",
+            "Date of Birth",
+            "12-12-2026",
+            "Candidate's Name",
+        ):
+            assert forbidden not in detected_texts
+

@@ -63,46 +63,70 @@ def compute_sha256(file_path: Path) -> str:
 def _extract_digital_words(
     page: fitz.Page,
 ) -> Tuple[str, List[WordBox]]:
-    """Extract native PDF words with normalized coordinates and character offsets."""
-    raw_words = page.get_text("words", sort=True)
+    """Extract native PDF words grouped by visual horizontal row for accurate table reading."""
+    raw_words = page.get_text("words", sort=False)
     if not raw_words:
         return "", []
 
     page_w = float(page.rect.width)
     page_h = float(page.rect.height)
+    ox = float(page.rect.x0)
+    oy = float(page.rect.y0)
+
+    # Group words into visual rows by vertical center (within 5pt), then sort left-to-right
+    cleaned = []
+    for item in raw_words:
+        x0, y0, x1, y1, word_text, *_ = item
+        token = str(word_text).strip()
+        if not token:
+            continue
+        yc = (y0 + y1) / 2.0
+        cleaned.append((yc, x0, y0, x1, y1, token))
+
+    cleaned.sort(key=lambda w: w[0])
+    rows: List[List[tuple]] = []
+    for w in cleaned:
+        if not rows or abs(w[0] - rows[-1][0][0]) > 5.0:
+            rows.append([w])
+        else:
+            rows[-1].append(w)
 
     words: List[WordBox] = []
     text_parts: List[str] = []
     cursor = 0
-    prev_block_line: Optional[Tuple[int, int]] = None
 
-    for item in raw_words:
-        x0, y0, x1, y1, word_text, block_no, line_no, _ = item
-        token = str(word_text).strip()
-        if not token:
-            continue
+    for row_idx, row in enumerate(rows):
+        row.sort(key=lambda w: w[1])
+        prev_x1: Optional[float] = None
+        for col_idx, (_, x0, y0, x1, y1, token) in enumerate(row):
+            if words:
+                if col_idx == 0 and row_idx > 0:
+                    sep = "\n"
+                elif prev_x1 is not None and (x0 - prev_x1) > 18.0:
+                    # Preserve 2-column table cell separation on the same horizontal row
+                    sep = "\t"
+                else:
+                    sep = " "
+                text_parts.append(sep)
+                cursor += len(sep)
+            prev_x1 = x1
 
-        cur_block_line = (int(block_no), int(line_no))
-        if words:
-            sep = "\n" if cur_block_line != prev_block_line else " "
-            text_parts.append(sep)
-            cursor += len(sep)
-        prev_block_line = cur_block_line
+            char_start = cursor
+            text_parts.append(token)
+            cursor += len(token)
+            char_end = cursor
 
-        char_start = cursor
-        text_parts.append(token)
-        cursor += len(token)
-        char_end = cursor
-
-        words.append(
-            WordBox(
-                text=token,
-                bbox=NormalizedBBox.from_pdf_points(x0, y0, x1, y1, page_w, page_h),
-                confidence=1.0,
-                char_start=char_start,
-                char_end=char_end,
+            words.append(
+                WordBox(
+                    text=token,
+                    bbox=NormalizedBBox.from_pdf_points(
+                        x0 - ox, y0 - oy, x1 - ox, y1 - oy, page_w, page_h
+                    ),
+                    confidence=1.0,
+                    char_start=char_start,
+                    char_end=char_end,
+                )
             )
-        )
 
     return "".join(text_parts), words
 

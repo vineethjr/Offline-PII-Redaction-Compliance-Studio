@@ -63,7 +63,7 @@ def test_nlp_person_name_and_org_detection():
         "Dr. Kavita Sharma consulted at Apollo Hospital regarding the case."
     )
     page = _make_synthetic_page(text)
-    dets = NLPPiiDetector().detect(page)
+    dets = NLPPiiDetector(detect_orgs=True).detect(page)
 
     names = [d.raw_text for d in dets if d.category == PIICategory.PERSON_NAME]
     orgs = [d.raw_text for d in dets if d.category == PIICategory.ORGANIZATION]
