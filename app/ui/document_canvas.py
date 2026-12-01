@@ -107,10 +107,20 @@ class DocumentCanvas(QGraphicsView):
         self._current_page: Optional[PageData] = None
         self._detections: List[DetectionItem] = []
         self._selected_id: Optional[str] = None
+        self._show_overlays: bool = True
         self._draw_mode: bool = False
         self._drag_start: Optional[QPointF] = None
         self._temp_rect_item: Optional[QGraphicsRectItem] = None
         self._overlay_items: Dict[str, _OverlayBoxItem] = {}
+
+    def set_show_overlays(self, visible: bool) -> None:
+        self._show_overlays = visible
+        self.display_page(
+            self._current_page,
+            self._detections,
+            selected_id=self._selected_id,
+            fit_view=False,
+        )
 
     def set_draw_mode(self, enabled: bool) -> None:
         self._draw_mode = enabled
@@ -148,20 +158,21 @@ class DocumentCanvas(QGraphicsView):
         self._scene.addPixmap(pixmap)
         self._scene.setSceneRect(0, 0, pixmap.width(), pixmap.height())
 
-        for det in detections:
-            if det.page_index != page.page_index:
-                continue
-            x0, y0, x1, y1 = det.bbox.to_pixels(pixmap.width(), pixmap.height())
-            rect = QRectF(x0, y0, max(2, x1 - x0), max(2, y1 - y0))
-            item = _OverlayBoxItem(
-                rect,
-                det,
-                is_selected=(det.detection_id == selected_id),
-                on_click=self._handle_overlay_click,
-            )
-            item.setZValue(10)
-            self._scene.addItem(item)
-            self._overlay_items[det.detection_id] = item
+        if self._show_overlays:
+            for det in detections:
+                if det.page_index != page.page_index:
+                    continue
+                x0, y0, x1, y1 = det.bbox.to_pixels(pixmap.width(), pixmap.height())
+                rect = QRectF(x0, y0, max(2, x1 - x0), max(2, y1 - y0))
+                item = _OverlayBoxItem(
+                    rect,
+                    det,
+                    is_selected=(det.detection_id == selected_id),
+                    on_click=self._handle_overlay_click,
+                )
+                item.setZValue(10)
+                self._scene.addItem(item)
+                self._overlay_items[det.detection_id] = item
 
         if fit_view:
             self.fit_to_window()
