@@ -257,3 +257,33 @@ def test_two_column_admit_card_table_no_boilerplate_false_positives(tmp_path: Pa
         ):
             assert forbidden not in detected_texts
 
+
+def test_embedded_signature_image_detection_and_redaction(tmp_path: Path):
+    """Verify embedded signature image on a digital PDF is detected and pixel-redacted."""
+    sig_img = tmp_path / "sig.png"
+    im = Image.new("RGB", (240, 80), color=(240, 240, 240))
+    draw = ImageDraw.Draw(im)
+    draw.line([(20, 55), (60, 20), (95, 60), (140, 25), (200, 50)], fill=(20, 30, 120), width=4)
+    im.save(str(sig_img))
+
+    pdf_path = tmp_path / "doc_with_sig.pdf"
+    out_pdf = tmp_path / "doc_with_sig_clean.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=500)
+    page.insert_text((60, 80), "Candidate 's Name", fontsize=11)
+    page.insert_text((240, 80), "VINEETH J", fontsize=11)
+    page.insert_image(fitz.Rect(380, 250, 540, 310), filename=str(sig_img))
+    doc.save(str(pdf_path))
+    doc.close()
+
+    with ingest_document(pdf_path) as session:
+        dets, _ = MultiModalPIIPipeline().run(session.pages)
+        sigs = [d for d in dets if d.category == PIICategory.SIGNATURE]
+        names = [d.raw_text for d in dets if d.category == PIICategory.PERSON_NAME]
+        assert len(sigs) == 1
+        assert "VINEETH J" in names
+        for d in dets:
+            d.status = ReviewStatus.APPROVED
+        redact_document(session, dets, out_pdf)
+        assert verify_redacted_pdf(out_pdf, dets).passed is True
+

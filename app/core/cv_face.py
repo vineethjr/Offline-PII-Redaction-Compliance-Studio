@@ -176,3 +176,65 @@ class QRCodeDetectorCV:
                 )
             )
         return detections
+
+
+class SignatureRegionDetector:
+    """Heuristic detector for embedded signature images on digital PDFs."""
+
+    def detect_pages(
+        self, pages: List[PageData], existing_visual: Optional[List[DetectionItem]] = None
+    ) -> List[DetectionItem]:
+        results: List[DetectionItem] = []
+        existing_visual = existing_visual or []
+        for page in pages:
+            page_vis = [d for d in existing_visual if d.page_index == page.page_index]
+            results.extend(self.detect(page, page_vis))
+        return results
+
+    def detect(
+        self, page: PageData, existing_visual: Optional[List[DetectionItem]] = None
+    ) -> List[DetectionItem]:
+        if not page.embedded_image_boxes:
+            return []
+        image = _load_page_bgr(page)
+        if image is None:
+            return []
+
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        h_px, w_px = gray.shape[:2]
+        existing_visual = existing_visual or []
+        detections: List[DetectionItem] = []
+
+        for box in page.embedded_image_boxes:
+            # Skip top header logos/emblems and regions overlapping faces or QR codes
+            if box.y1 < 0.20:
+                continue
+            if any(box.iou(ev.bbox) > 0.10 for ev in existing_visual):
+                continue
+            if not (0.04 <= box.width <= 0.45 and 0.02 <= box.height <= 0.18):
+                continue
+            if box.width < box.height * 1.1:
+                continue
+
+            x0, y0, x1, y1 = box.to_pixels(w_px, h_px)
+            patch = gray[y0:y1, x0:x1]
+            if patch.size == 0:
+                continue
+            dark_ratio = float((patch < 150).sum()) / float(patch.size)
+            mean_val = float(patch.mean())
+            if 0.005 <= dark_ratio <= 0.30 and mean_val > 130.0:
+                detections.append(
+                    DetectionItem(
+                        page_index=page.page_index,
+                        category=PIICategory.SIGNATURE,
+                        bbox=box,
+                        confidence=0.78,
+                        method=DetectionMethod.CV_SIGNATURE,
+                        raw_text="",
+                        preview_text="[SIGNATURE]",
+                        rationale="Embedded non-face image matching signature aspect ratio & ink density",
+                        status=ReviewStatus.PENDING,
+                    )
+                )
+
+        return detections

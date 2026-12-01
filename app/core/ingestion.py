@@ -186,6 +186,18 @@ def ingest_document(
                         else (0.0 if is_scanned else 1.0)
                     )
 
+                    emb_boxes: List[NormalizedBBox] = []
+                    if not is_scanned:
+                        pw, ph = float(page.rect.width), float(page.rect.height)
+                        ox, oy = float(page.rect.x0), float(page.rect.y0)
+                        for info in page.get_image_info(xrefs=False):
+                            bx0, by0, bx1, by1 = info["bbox"]
+                            emb_boxes.append(
+                                NormalizedBBox.from_pdf_points(
+                                    bx0 - ox, by0 - oy, bx1 - ox, by1 - oy, pw, ph
+                                )
+                            )
+
                     session.pages.append(
                         PageData(
                             page_index=page_idx,
@@ -200,6 +212,7 @@ def ingest_document(
                             image_bytes=img_bytes,
                             mean_ocr_confidence=mean_conf,
                             low_conf_word_count=low_conf_count,
+                            embedded_image_boxes=emb_boxes,
                         )
                     )
         else:

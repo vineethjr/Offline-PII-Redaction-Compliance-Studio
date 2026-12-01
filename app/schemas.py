@@ -33,6 +33,7 @@ class PIICategory(str, Enum):
     ORGANIZATION = "ORGANIZATION"
     FACE = "FACE"
     QR_CODE = "QR_CODE"
+    SIGNATURE = "SIGNATURE"
     MANUAL_CUSTOM = "MANUAL_CUSTOM"
 
 
@@ -44,6 +45,7 @@ class DetectionMethod(str, Enum):
     HYBRID_CONTEXT = "HYBRID_CONTEXT"
     CV_FACE = "CV_FACE"
     CV_QR = "CV_QR"
+    CV_SIGNATURE = "CV_SIGNATURE"
     MANUAL = "MANUAL"
 
 
@@ -62,6 +64,8 @@ def mask_pii_preview(raw_text: str, category: PIICategory) -> str:
         return "[HUMAN FACE]"
     if category == PIICategory.QR_CODE:
         return "[QR CODE]"
+    if category == PIICategory.SIGNATURE:
+        return "[SIGNATURE]"
     if category == PIICategory.MANUAL_CUSTOM:
         return "[MANUAL REGION]"
     cleaned = raw_text.strip()
@@ -192,6 +196,7 @@ class PageData:
     image_bytes: Optional[bytes] = field(default=None, repr=False)
     mean_ocr_confidence: float = 1.0
     low_conf_word_count: int = 0
+    embedded_image_boxes: List[NormalizedBBox] = field(default_factory=list)
 
 
 @dataclass

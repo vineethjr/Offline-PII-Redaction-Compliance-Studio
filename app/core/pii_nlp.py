@@ -234,34 +234,43 @@ class NLPPiiDetector:
                 "Honorific cue + capitalized Indian prose name",
             )
 
-        # 3c. 2D Spatial Row Name Fallback (handles table cells with slight y-offset in PDFs)
+        # 3c. 2D Spatial Row Name Fallback (handles table cells with slight y-offset or split apostrophes)
         _ROW_NAME_LABELS = (
             "candidate's name", "candidate’s name", "father's name", "father’s name",
             "mother's name", "mother’s name", "applicant's name", "applicant’s name",
             "applicant name", "patient name", "customer name", "full name",
+            "candidate name", "father name", "mother name",
         )
-        for i, w in enumerate(page.words[:-1]):
-            norm_first = re.sub(r"[^a-z]s$", "'s", w.text.lower())
-            pair = f"{norm_first} {page.words[i + 1].text.lower()}".rstrip(":-")
-            if pair in _ROW_NAME_LABELS:
-                lbl_yc = (w.bbox.y0 + w.bbox.y1) / 2.0
-                lbl_x1 = page.words[i + 1].bbox.x1
-                right_words = [
-                    rw for rw in page.words
-                    if abs(((rw.bbox.y0 + rw.bbox.y1) / 2.0) - lbl_yc) <= 0.018
-                    and rw.bbox.x0 > lbl_x1 + 0.01
-                    and rw.bbox.x0 < lbl_x1 + 0.45
-                ]
-                if right_words:
-                    right_words.sort(key=lambda rw: rw.char_start)
-                    add_detection(
-                        right_words[0].char_start,
-                        right_words[-1].char_end,
-                        PIICategory.PERSON_NAME,
-                        0.89,
-                        DetectionMethod.HYBRID_CONTEXT,
-                        f"2D table row name label '{pair}'",
-                    )
+        for i in range(len(page.words) - 1):
+            w0 = page.words[i]
+            w1 = page.words[i + 1]
+            norm_first = re.sub(r"[^a-z]s$", "'s", w0.text.lower())
+            candidates = [(f"{norm_first} {w1.text.lower()}".rstrip(":-"), w1)]
+            if i + 2 < len(page.words) and re.fullmatch(r"[^a-z0-9]?s", w1.text.lower()):
+                w2 = page.words[i + 2]
+                candidates.append((f"{w0.text.lower()} {w2.text.lower()}".rstrip(":-"), w2))
+
+            for pair, last_lbl_w in candidates:
+                if pair in _ROW_NAME_LABELS:
+                    lbl_yc = (w0.bbox.y0 + w0.bbox.y1) / 2.0
+                    lbl_x1 = last_lbl_w.bbox.x1
+                    right_words = [
+                        rw for rw in page.words
+                        if abs(((rw.bbox.y0 + rw.bbox.y1) / 2.0) - lbl_yc) <= 0.018
+                        and rw.bbox.x0 > lbl_x1 + 0.01
+                        and rw.bbox.x0 < lbl_x1 + 0.45
+                    ]
+                    if right_words:
+                        right_words.sort(key=lambda rw: rw.char_start)
+                        add_detection(
+                            right_words[0].char_start,
+                            right_words[-1].char_end,
+                            PIICategory.PERSON_NAME,
+                            0.89,
+                            DetectionMethod.HYBRID_CONTEXT,
+                            f"2D table row name label '{pair}'",
+                        )
+                    break
 
         # 3c. Explicit Organization field cues
         for m in _ORG_CUE_RE.finditer(text):

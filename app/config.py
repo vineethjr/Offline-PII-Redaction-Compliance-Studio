@@ -47,6 +47,7 @@ CATEGORY_COLORS: Dict[PIICategory, str] = {
     PIICategory.ORGANIZATION: "#4F46E5",    # Indigo
     PIICategory.FACE: "#DB2777",            # Magenta
     PIICategory.QR_CODE: "#BE123C",         # Rose-Red
+    PIICategory.SIGNATURE: "#0EA5E9",       # Cyan-Blue
     PIICategory.MANUAL_CUSTOM: "#16A34A",   # Green
 }
 
