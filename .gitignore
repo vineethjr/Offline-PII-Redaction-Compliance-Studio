@@ -1,0 +1,29 @@
+# Python & Virtual Environment
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+
+# Local Models (downloaded via scripts/download_models.py)
+models/*.onnx
+models/*.pb
+models/spacy/
+models/rapidocr/
+
+# Runtime Data, Temp Files & Audit DB
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated Documents & Logs
+*.log
+output/
+temp/
+
+# IDE
+.vscode/
+.idea/

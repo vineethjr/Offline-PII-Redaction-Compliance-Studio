@@ -1,0 +1,23 @@
+# Desktop UI (6.6.x-6.7.x is compatible with Python 3.9.1 on Windows)
+PySide6>=6.6.0,<6.8.0
+
+# PDF Processing & Irreversible Redaction
+PyMuPDF>=1.24.0
+
+# Offline OCR (ONNX Runtime - lightweight, CPU-friendly)
+rapidocr-onnxruntime>=1.3.0
+onnxruntime>=1.16.0
+
+# Computer Vision & Image Handling
+opencv-python>=4.8.0
+Pillow>=10.0.0
+numpy>=1.24.0,<2.0.0
+
+# Offline NLP / NER (3.7.x has prebuilt cp39 wheels for Python 3.9)
+spacy>=3.7.0,<3.8.0
+
+# Summary Report Generation
+reportlab>=4.0.0
+
+# Testing
+pytest>=8.0.0
